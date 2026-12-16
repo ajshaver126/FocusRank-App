@@ -226,6 +226,15 @@ export default function App() {
         return el;
       };
 
+      // Ensure viewport-fit=cover is present so iOS removes the white safe-area strip at the top
+      const viewportTag = ensureTag('meta[name="viewport"]', () => {
+        const m = document.createElement('meta');
+        m.name = 'viewport';
+        return m;
+      });
+      viewportTag.content =
+        'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover';
+
       // Apple iOS Home Screen Web App Meta Tags
       const appleCapable = ensureTag('meta[name="apple-mobile-web-app-capable"]', () => {
         const m = document.createElement('meta');
@@ -320,10 +329,21 @@ export default function App() {
     }
   }, [tasks]);
 
-  // Save theme to localStorage
+  // Save theme and sync document/status-bar background color to eliminate any white top strip
   useEffect(() => {
     try {
       localStorage.setItem('focusrank_theme', darkMode ? 'dark' : 'light');
+      const bgHex = darkMode ? '#0f172a' : '#f8fafc';
+      document.documentElement.style.backgroundColor = bgHex;
+      document.body.style.backgroundColor = bgHex;
+
+      let themeMeta = document.querySelector('meta[name="theme-color"]');
+      if (!themeMeta) {
+        themeMeta = document.createElement('meta');
+        themeMeta.name = 'theme-color';
+        document.head.appendChild(themeMeta);
+      }
+      themeMeta.content = bgHex;
     } catch (e) {
       console.error('Failed saving theme:', e);
     }
@@ -509,7 +529,7 @@ export default function App() {
     const peers = getTierActiveTasks(chosenPriority, editingTaskId);
 
     // Determine sensible starting position
-    let defaultIdx = peers.length; // Default to end of tier or keep existing index if editing same tier
+    let defaultIdx = peers.length;
     if (editingTaskId) {
       const origTask = tasks.find((t) => t.id === editingTaskId);
       if (origTask && origTask.priority === chosenPriority) {
@@ -520,7 +540,6 @@ export default function App() {
         defaultIdx = 0;
       }
     } else {
-      // Place at top (#1 in tier) or middle so user immediately sees it inside the tier list
       defaultIdx = 0;
     }
 
@@ -555,10 +574,8 @@ export default function App() {
     let nextHigh = high;
 
     if (winner === 'new') {
-      // New task takes precedence -> moves higher up (smaller index)
       nextHigh = mid;
     } else {
-      // Existing task takes precedence -> new task goes below mid
       nextLow = mid + 1;
     }
 
@@ -662,7 +679,6 @@ export default function App() {
         });
         return [...updated, newTask];
       });
-      // Switch to Custom Rank if user was in another sort view so they immediately see their chosen rank
       if (sortMode !== 'custom') {
         setSortMode('custom');
       }
@@ -741,7 +757,7 @@ export default function App() {
     triggerToast('All tasks cleared');
   };
 
-  // Cycle sort mode (keeping Custom Rank as primary option alongside Quick Wins, Smart ROI, Longest First)
+  // Cycle sort mode
   const cycleSortMode = () => {
     const order = ['custom', 'quickest', 'smart', 'longest'];
     const next = order[(order.indexOf(sortMode) + 1) % order.length];
@@ -768,12 +784,15 @@ export default function App() {
 
   return (
     <div className={darkMode ? 'dark' : ''}>
-      <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex justify-center transition-colors duration-300 font-sans">
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-900 sm:bg-slate-100 sm:dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex justify-center transition-colors duration-300 font-sans">
         {/* Phone App Shell Container */}
         <div className="w-full max-w-md min-h-screen bg-slate-50 dark:bg-slate-900 sm:shadow-2xl sm:border-x border-slate-200/80 dark:border-slate-800 flex flex-col relative pb-28">
           
-          {/* Top App Header */}
-          <header className="px-5 pt-6 pb-3 flex items-center justify-between sticky top-0 z-20 bg-slate-50/90 dark:bg-slate-900/90 backdrop-blur-md">
+          {/* Top App Header (extends seamlessly into iPhone status bar safe area) */}
+          <header
+            style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 1.25rem)' }}
+            className="px-5 pb-3 flex items-center justify-between sticky top-0 z-20 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-md"
+          >
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 flex items-center justify-center text-white shadow-md shadow-indigo-500/25">
                 <ListTodo className="w-5 h-5" />
@@ -1138,7 +1157,10 @@ export default function App() {
 
           {/* Floating Bottom Action Button Bar */}
           <div className="fixed bottom-0 left-0 right-0 z-30 pointer-events-none flex justify-center">
-            <div className="w-full max-w-md p-4 bg-gradient-to-t from-slate-50 via-slate-50/90 to-transparent dark:from-slate-900 dark:via-slate-900/90">
+            <div
+              style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 1rem)' }}
+              className="w-full max-w-md px-4 pt-4 bg-gradient-to-t from-slate-50 via-slate-50/90 to-transparent dark:from-slate-900 dark:via-slate-900/90"
+            >
               <button
                 onClick={openNewTaskWizard}
                 className="pointer-events-auto w-full py-4 px-6 rounded-2xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-bold text-base shadow-xl shadow-indigo-600/30 flex items-center justify-center gap-2 active:scale-[0.98] transition-all"
@@ -1159,10 +1181,43 @@ export default function App() {
             </div>
           )}
 
+          {/* Confirm Clear All Modal */}
+          {confirmClearModal && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+              <div className="w-full max-w-sm bg-white dark:bg-slate-900 rounded-3xl p-6 shadow-2xl border border-slate-200 dark:border-slate-800">
+                <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">
+                  Clear all tasks?
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
+                  This will remove all active and completed tasks from this device. This action cannot be undone.
+                </p>
+                <div className="mt-5 flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearModal(false)}
+                    className="flex-1 py-3 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-sm"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={clearAllTasks}
+                    className="flex-1 py-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-sm"
+                  >
+                    Clear All
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Guided 4-Step Prompt Bottom-Sheet Modal */}
           {isModalOpen && (
             <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-0 sm:p-4">
-              <div className="w-full max-w-md max-h-[92vh] overflow-y-auto bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800 animate-in slide-in-from-bottom duration-200">
+              <div
+                style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 1.5rem)' }}
+                className="w-full max-w-md max-h-[92vh] overflow-y-auto bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800 animate-in slide-in-from-bottom duration-200"
+              >
                 {/* Modal Top Bar & Step Indicator */}
                 <div className="flex items-center justify-between mb-4">
                   <div className="flex items-center gap-2">
@@ -1316,7 +1371,7 @@ export default function App() {
                   </div>
                 )}
 
-                {/* STEP 3: Prompt for Task Priority (Shows active count in each tier & proceeds to Step 4) */}
+                {/* STEP 3: Prompt for Task Priority */}
                 {step === 3 && (
                   <div>
                     <div className="mb-3 flex flex-wrap items-center gap-1.5">
@@ -1401,7 +1456,6 @@ export default function App() {
 
                   return (
                     <div>
-                      {/* Selected Priority Pill Header */}
                       <div className="flex items-center justify-between gap-2 mb-3">
                         <span
                           className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${pCfg.bg} ${pCfg.color} ${pCfg.border}`}
@@ -1673,7 +1727,10 @@ export default function App() {
           {/* Put App on Your Phone (Home Screen / PWA Install Guide Modal) */}
           {installModalOpen && (
             <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-0 sm:p-4">
-              <div className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800">
+              <div
+                style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 1.5rem)' }}
+                className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800"
+              >
                 <div className="flex items-center justify-between mb-4">
                   <div className="flex items-center gap-2.5">
                     <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 flex items-center justify-center text-white shadow-md shadow-indigo-500/25">
